@@ -1,10 +1,13 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import AnimatedBackground from './components/AnimatedBackground';
 import Header from './components/Header';
 import SettingsPanel from './components/SettingsPanel';
 import LoadingSpinner from './components/LoadingSpinner';
 import SparklesIcon from './components/icons/SparklesIcon';
 import ImageIcon from './components/icons/ImageIcon';
+import CopyIcon from './components/icons/CopyIcon';
+import CheckIcon from './components/icons/CheckIcon';
+import DownloadIcon from './components/icons/DownloadIcon';
 import type { Settings, SettingCategory, StyleOption } from './types';
 import { LIGHTING_OPTIONS, CAMERA_ANGLE_OPTIONS, MOOD_OPTIONS, INITIAL_PROMPT } from './constants';
 import { enhancePrompt, generateImage } from './services/geminiService';
@@ -41,10 +44,24 @@ const App: React.FC = () => {
     const [isEnhancing, setIsEnhancing] = useState<boolean>(false);
     const [isGenerating, setIsGenerating] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
+    const [copied, setCopied] = useState<boolean>(false);
+    
+    const isInitialMount = useRef(true);
 
     const handleSettingChange = useCallback(<K extends SettingCategory>(category: K, value: Settings[K]) => {
         setSettings(prev => ({ ...prev, [category]: value }));
     }, []);
+    
+    // Smart Reset: Clear the generated results if the user changes any of the source inputs.
+    useEffect(() => {
+        if (isInitialMount.current) {
+            isInitialMount.current = false;
+            return;
+        }
+        setEnhancedPrompt('');
+        setGeneratedImage(null);
+        setError(null);
+    }, [originalPrompt, selectedStyle, settings]);
 
     const handleEnhanceClick = useCallback(async () => {
         if (!originalPrompt.trim()) {
@@ -85,6 +102,23 @@ const App: React.FC = () => {
         }
     }, [enhancedPrompt]);
 
+    const handleCopy = useCallback(() => {
+        if (!enhancedPrompt) return;
+        navigator.clipboard.writeText(enhancedPrompt);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    }, [enhancedPrompt]);
+
+    const handleDownload = useCallback(() => {
+        if (!generatedImage) return;
+        const link = document.createElement('a');
+        link.href = generatedImage;
+        link.download = 'ai-generated-image.jpg';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }, [generatedImage]);
+
     const isBusy = isEnhancing || isGenerating;
     
     const PanelWrapper: React.FC<{children: React.ReactNode, className?: string}> = ({ children, className }) => (
@@ -119,7 +153,7 @@ const App: React.FC = () => {
                             
                             <div>
                                 <h3 className="text-lg font-semibold text-gray-300 mb-3">2. Выберите стиль</h3>
-                                <div className="grid grid-cols-3 gap-3">
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                                     {STYLE_OPTIONS.map(style => (
                                         <button
                                             key={style.id}
@@ -160,25 +194,52 @@ const App: React.FC = () => {
                     <PanelWrapper>
                          <div className="space-y-6 flex flex-col h-full">
                             <div>
-                                <h3 id="generated-prompt-heading" className="text-lg font-semibold text-gray-300 mb-2">4. Сгенерированный промпт</h3>
-                                <div aria-labelledby="generated-prompt-heading" className="w-full min-h-[120px] bg-gray-900/70 border border-gray-600 rounded-md p-3 text-gray-300 flex items-center justify-center transition-all duration-300">
+                                <div className="flex justify-between items-center mb-2">
+                                    <h3 id="generated-prompt-heading" className="text-lg font-semibold text-gray-300">4. Сгенерированный промпт</h3>
+                                     {enhancedPrompt && !isEnhancing && (
+                                        <button
+                                            onClick={handleCopy}
+                                            className="p-1.5 text-gray-400 rounded-md hover:bg-gray-700 hover:text-white transition-colors disabled:opacity-50"
+                                            aria-label={copied ? "Скопировано!" : "Копировать промпт"}
+                                            title={copied ? "Скопировано!" : "Копировать промпт"}
+                                        >
+                                            {copied ? <CheckIcon className="w-5 h-5 text-green-400"/> : <CopyIcon className="w-5 h-5"/>}
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="w-full min-h-[120px] bg-gray-900/70 border border-gray-600 rounded-md flex items-center justify-center transition-all duration-300">
                                     {isEnhancing ? (
                                         <LoadingSpinner message="Создаем ваш промпт..." />
                                     ) : (
-                                        <p className={`whitespace-pre-wrap break-words w-full transition-opacity duration-500 ${enhancedPrompt ? 'opacity-100' : 'opacity-60'}`}>
-                                            {enhancedPrompt || "Ваш улучшенный промпт появится здесь."}
-                                        </p>
+                                        <textarea
+                                            aria-labelledby="generated-prompt-heading"
+                                            value={enhancedPrompt}
+                                            onChange={(e) => setEnhancedPrompt(e.target.value)}
+                                            placeholder="Ваш улучшенный промпт появится здесь."
+                                            className="w-full h-full min-h-[120px] p-3 bg-transparent border-0 rounded-md text-gray-300 resize-none focus:outline-none focus:ring-2 focus:ring-inset focus:ring-purple-500 transition-shadow placeholder-gray-500"
+                                            disabled={isBusy}
+                                        />
                                     )}
                                 </div>
                             </div>
                             
                             <div className="flex-grow flex flex-col">
                                 <h3 id="visual-result-heading" className="text-lg font-semibold text-gray-300 mb-2">5. Визуальный результат</h3>
-                                <div aria-labelledby="visual-result-heading" className="aspect-video w-full bg-gray-900/70 border border-gray-600 rounded-lg flex items-center justify-center overflow-hidden flex-grow">
+                                <div aria-labelledby="visual-result-heading" className="relative aspect-video w-full bg-gray-900/70 border border-gray-600 rounded-lg flex items-center justify-center overflow-hidden flex-grow">
                                     {isGenerating ? (
                                         <LoadingSpinner message="Создаем ваш шедевр..." />
                                     ) : generatedImage ? (
-                                        <img src={generatedImage} alt="Generated from prompt" className={`w-full h-full object-cover transition-opacity duration-1000 opacity-0`} onLoad={(e) => e.currentTarget.classList.remove('opacity-0')} />
+                                        <>
+                                            <img src={generatedImage} alt="Generated from prompt" className={`w-full h-full object-cover transition-opacity duration-1000 opacity-0`} onLoad={(e) => e.currentTarget.classList.remove('opacity-0')} />
+                                            <button 
+                                                onClick={handleDownload}
+                                                className="absolute top-3 right-3 bg-black/60 backdrop-blur-sm p-2 rounded-full text-white hover:bg-black/80 transition-all duration-200"
+                                                aria-label="Скачать изображение"
+                                                title="Скачать изображение"
+                                            >
+                                                <DownloadIcon className="w-5 h-5" />
+                                            </button>
+                                        </>
                                     ) : (
                                         <div className="text-center text-gray-500">
                                             <ImageIcon className="w-16 h-16 mx-auto mb-2 opacity-50" />
